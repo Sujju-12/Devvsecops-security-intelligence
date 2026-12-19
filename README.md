@@ -1,30 +1,100 @@
 # DevSecOps Security Intelligence
 
-A practical DevSecOps knowledge hub covering CVE analysis, cybersecurity incidents, vulnerability management, cloud security, Kubernetes security, cryptography, threat intelligence and enterprise security automation.
+A practical knowledge base for CVE research, real-world cyberattack analysis, cloud and Kubernetes security, DevSecOps tools, automation, incident response and post-quantum cryptography.
 
-## Knowledge areas
+## Repository structure
 
-| Area | What you'll find |
-|---|---|
-| [Real-world cyber attacks](02-real-world-cyber-attacks/) | Incident write-ups, attack timelines, affected technologies, detection and defensive lessons. |
-| [Post-quantum cryptography](08-post-quantum-cryptography/) | RSA, ECC, quantum threats, PQC standards and migration planning. |
+```text
+devsecops-security-intelligence/
+├── README.md
+├── 01-cve-analysis/
+│   ├── critical-cves/
+│   ├── container-vulnerabilities/
+│   ├── kubernetes-vulnerabilities/
+│   ├── linux-vulnerabilities/
+│   └── aws-vulnerabilities/
+├── 02-real-world-cyber-attacks/
+│   ├── ransomware/
+│   ├── supply-chain-attacks/
+│   ├── cloud-breaches/
+│   └── data-breaches/
+├── 03-cloud-security/
+│   ├── aws-iam/
+│   ├── network-security/
+│   ├── encryption/
+│   └── secrets-management/
+├── 04-kubernetes-security/
+│   ├── rbac/
+│   ├── pod-security/
+│   ├── network-policies/
+│   └── admission-control/
+├── 05-devsecops-tools/
+│   ├── trivy/
+│   ├── sonarqube/
+│   ├── checkov/
+│   ├── snyk/
+│   └── zap/
+├── 06-security-automation/
+│   ├── python/
+│   ├── terraform/
+│   ├── jenkins/
+│   └── github-actions/
+├── 07-incident-response/
+│   ├── detection/
+│   ├── investigation/
+│   ├── containment/
+│   └── recovery/
+├── 08-post-quantum-cryptography/
+├── 09-hands-on-security-labs/
+└── 10-devsecops-interview-preparation/
+```
 
-## Featured notes
+Each topic folder contains a short README describing its scope and documentation conventions. Dated research entries are stored beneath the relevant category.
 
-- [NemesIIS — IIS / ASP.NET exploitation analysis (2026-12-09)](02-real-world-cyber-attacks/2026/2026-12-09-nemesiis-iis-rce/README.md)
-- [RSA-2048, quantum computing and post-quantum migration](08-post-quantum-cryptography/2026-12-20-rsa-2048-quantum-readiness/README.md)
+## Dated folder convention
 
-## Documentation principles
+Use the following format for each individual item:
 
-Each incident or security topic should explain:
+```text
+YYYY-MM-DD-short-topic-name/
+└── README.md
+```
 
-1. What happened or what the technology does.
-2. Which systems and workloads may be affected.
-3. Root cause and technical context.
-4. How to detect and validate exposure.
-5. Remediation and recovery steps.
-6. Practical takeaways for DevOps, developers and security teams.
-7. Hands-on labs and interview questions.
-8. Primary vendor and standards references.
+Examples:
 
-**Note:** Distinguish confirmed facts, vendor-reported observations, theoretical risks and unverified claims. Always verify remediation against the relevant vendor advisory before applying changes in production.
+- **CVE analysis:** `2026-12-08-cve-2026-142748-nemesiis/` — use the vendor publication or advisory date and include the CVE ID.
+- **Cyberattack:** `2026-12-09-nemesiis-iis-rce/` — use the first confirmed or vendor-reported exploitation date; record disclosure and report dates separately.
+- **Security topic:** `2026-12-20-rsa-2048-quantum-readiness/` — use the date the notes were prepared or last materially reviewed.
+
+Do not present an uncertain date as confirmed. State whether a date refers to first observed activity, disclosure, patch release or publication.
+
+## Existing notes
+
+- [NemesIIS — IIS / ASP.NET exploitation analysis (2026-12-09)](02-real-world-cyber-attacks/ransomware/2026/2026-12-09-nemesiis-iis-rce/README.md)
+- [RSA-2048, quantum computing and post-quantum migration (2026-12-20)](08-post-quantum-cryptography/2026-12-20-rsa-2048-quantum-readiness/README.md)
+
+## Standard documentation checklist
+
+For each CVE or incident, document:
+
+1. Executive summary and verified dates.
+2. CVE identifiers, severity and affected versions where applicable.
+3. Technical explanation and root cause.
+4. Impact on Linux, containers, Kubernetes, cloud and applications where relevant.
+5. Detection methods, tools, logs and indicators.
+6. Remediation, patch validation and recovery.
+7. DevOps, developer and security-team takeaways.
+8. A safe, isolated hands-on lab when appropriate.
+9. Interview questions and lessons learned.
+10. Primary vendor, standards and research references.
+
+## Research quality and safety
+
+- Separate confirmed facts, vendor-reported observations, analysis and speculation.
+- Prefer primary advisories, vendor incident reports and standards documents.
+- Do not invent CVSS scores, affected versions, attack dates or indicators.
+- Verify remediation against current vendor guidance before production changes.
+- Keep private keys, credentials, tokens and sensitive incident data out of Git.
+- Conduct hands-on security testing only in authorised, isolated environments.
+
+**Purpose:** Build practical security knowledge that can be applied to production DevOps, cloud engineering, Kubernetes operations and DevSecOps interviews.
