@@ -13,7 +13,7 @@ NemesIIS is the name researchers use for a critical unauthenticated code-injecti
 
 This is not a flaw in every IIS application or all .NET software. Exposure depends on the affected Windows/.NET Framework components and configuration. Inventory the actual Windows and .NET versions and compare them with Microsoft's advisory.
 
-Researchers reported real-world exploitation, including reconnaissance, secret discovery, additional tooling, cryptomining, persistence attempts and ransomware in some incidents. Unit 42 reported Sorry ransomware deployment against a vulnerable Exchange server. That is a reported outcome, not proof that every NemesIIS exploitation attempt deploys ransomware.
+Researchers reported real-world exploitation, including reconnaissance, secret discovery, additional tooling, cryptomining, persistence attempts, ransomware and later self-propagating activity in some incidents. Unit 42 reported Sorry ransomware deployment against a vulnerable Exchange server; Microsoft later described worm activity that scans for additional vulnerable IIS servers. These are reported outcomes, not proof that every NemesIIS exploitation attempt follows the same chain.
 
 This report explains the exploit chain at a defensive, conceptual level. It does not reproduce a weaponised HTTP request or exploit code.
 
@@ -253,6 +253,7 @@ As a DevOps engineer, I would first inventory all IIS and .NET Framework hosts, 
 2. [Sophos — NemesIIS exploitation targets ASP.NET machine keys](https://www.sophos.com/en-us/blog/nemesiis-exploitation-targets-asp-net-machine-keys) — path handling and dynamic-compilation chain.
 3. [Huntress — Exploitation of NemesIIS (CVE-2026-142748)](https://www.huntress.com/blog/nemesiis-exploitation-iis-aspnet) — endpoint and ransomware observations.
 4. [Microsoft Security Response Center](https://msrc.microsoft.com/) — use Microsoft's advisory for affected products and exact patch instructions.
+6. [Microsoft Security Blog — Critical ASP.NET and IIS vulnerabilities: Exploitation, mitigation, and Microsoft guidance](https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-Microsoft-defender-guidance/) — December 15 update on self-propagating activity, remediation and hunting.
 5. [CISA Known Exploited Vulnerabilities Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) — check current exploitation status and remediation guidance.
 
 ## 12. Scope and accuracy notes
@@ -265,3 +266,279 @@ As a DevOps engineer, I would first inventory all IIS and .NET Framework hosts, 
 
 ---
 **Learning focus:** IIS and ASP.NET internals, RCE, vulnerability management, least privilege, secrets protection, EDR, segmentation, ransomware resilience and incident response.
+
+
+## 13. Important update — related IIS vulnerability and worm activity
+
+**Do not confuse these vulnerabilities:**
+
+| Vulnerability | Component | Relationship |
+|---|---|---|
+| CVE-2026-142748 (NemesIIS) | ASP.NET runtime compilation pipeline in .NET Framework | The primary pre-authentication RCE covered by this report |
+| CVE-2026-105519 | IIS | A separate IIS vulnerability. Microsoft describes access-restriction bypass and, in some configurations, information disclosure, denial of service or RCE |
+
+Microsoft's December 11 security blog, updated December 15, discusses both vulnerabilities and reports a self-propagating worm exploiting NemesIIS against vulnerable internet-facing IIS servers. The worm can establish persistence, scan for other vulnerable IIS servers and attempt to continue the propagation cycle.
+
+**Operational lesson:** do not close a NemesIIS ticket after patching only one discovered server. Identify the full IIS estate, patch the relevant vulnerabilities according to Microsoft's product-specific guidance, reboot as required, hunt for compromise, and check whether any compromised host attempted outbound scanning or lateral movement.
+
+Microsoft's guidance says the December 8 .NET Framework update fixes CVE-2026-142748. It also describes a separate December 10 out-of-band IIS update for CVE-2026-105519. Confirm the exact update applicability for each Windows Server and .NET Framework version in Microsoft's update guide. Microsoft states that a full server reboot is required; merely restarting IIS or recycling application pools is not sufficient. The December 10 OOB update supersedes the December 8 Windows cumulative update where applicable, but it does **not** remove the need to install the applicable .NET Framework security update for NemesIIS.
+
+For unsupported Windows Server 2012 / 2012 R2 systems, Sophos reports that no NemesIIS fix was released after Extended Security Updates ended in October 2026. Treat these as urgent migration or isolation candidates; verify the current vendor support and update position before making a production decision.
+
+## 14. DevOps engineer implementation playbook — make the controls real
+
+The following is the practical control plan to take into a production environment. Adapt commands and policy to your organisation's Windows version, endpoint platform and change process.
+
+### Priority 0 — find every exposed asset
+
+**Goal: no unknown IIS server remains outside the patch and monitoring process.**
+
+Create an inventory containing:
+- Hostname, environment, owner and business service.
+- Windows Server edition, version, build and support status.
+- IIS role and enabled features.
+- ASP.NET and .NET Framework versions.
+- Internet-facing status, load balancer / reverse proxy and DNS name.
+- Installed security updates, last full reboot and last successful vulnerability scan.
+- Application-pool identities and connected data stores.
+
+On a Windows host, collect a starting inventory (run in an authorised PowerShell session):
+
+```powershell
+# Operating system and build
+Get-ComputerInfo |
+  Select-Object CsName, WindowsProductName, WindowsVersion, OsBuildNumber
+
+# IIS role and installed web-server features
+Get-WindowsFeature Web-Server, Web-Asp-Net, Web-Asp-Net45
+
+# Installed updates (use your patch-management platform as the authoritative fleet view)
+Get-HotFix | Sort-Object InstalledOn -Descending |
+  Select-Object -First 30 HotFixID, Description, InstalledOn
+
+# IIS application pools and their configured identities
+Import-Module WebAdministration
+Get-ChildItem IIS:\AppPools | ForEach-Object {
+  [pscustomobject]@{
+    Name = $_.Name
+    IdentityType = $_.processModel.identityType
+    UserName = $_.processModel.userName
+  }
+}
+```
+
+These commands are an inventory starting point, not a definitive CVE exposure test. Some .NET servicing packages and update states are not fully represented by `Get-HotFix`. Confirm the exact applicable .NET Framework update and reboot state using Microsoft's update guidance and your endpoint / configuration-management platform.
+
+### Priority 0 — patch, reboot, and verify
+
+1. Retrieve the current Microsoft Security Update Guide entry for CVE-2026-142748 and identify the update for the exact OS and .NET Framework combination.
+2. Separately assess CVE-2026-105519 and install its applicable IIS update where the host is affected.
+3. Test the update on representative non-production systems, especially third-party products hosted on IIS.
+4. Deploy to internet-facing critical servers first under the emergency change process.
+5. Complete the required **full server reboot**. An IIS restart or application-pool recycle alone is not enough according to Microsoft's guidance.
+6. Verify the update state from the endpoint and central patch-compliance system after reboot.
+7. Run a vulnerability rescan and an application health check. Confirm the service is reachable, authentication works, background jobs run and dependencies are healthy.
+8. Record evidence: host, applicable update, install result, reboot timestamp, post-reboot scan and service owner sign-off.
+
+**Do not use a WAF rule, a blocked probe, or an HTTP 404 response as proof of remediation. The vendor security update and reboot are the remediation path.** A WAF can be a temporary compensating layer only where Microsoft documents an applicable rule; it does not replace patching.
+
+### Priority 1 — reduce what an exploited IIS worker can access
+
+**Assume that any code execution inside w3wp.exe can access everything granted to that worker's process identity. Design the identity and network so that this access is deliberately small.**
+
+- Use a dedicated application-pool identity per application or trust boundary. Avoid shared identities across unrelated apps.
+- Do not grant local administrator or LocalSystem privileges to an application pool without a formally approved, exceptional requirement.
+- Give the app pool read access only to the application files it needs and write access only to explicitly designated upload, cache or log directories.
+- Remove write permission to application binaries, deployment scripts and web roots wherever runtime writes are not required.
+- Keep administrative interfaces, RDP and WinRM on private management networks behind approved access controls; do not expose them directly to the internet.
+- Segment web, application, database, directory, management and backup tiers.
+- Restrict outbound connections from web servers to approved destinations and ports. Log denied and allowed egress flows.
+- Block unnecessary access from web servers to domain controllers, cloud control planes, source repositories and backup administration endpoints.
+- Use separate identities and credentials for deployment automation, runtime application access and human administration.
+
+Example Windows checks to support a permission review:
+
+```powershell
+# Review application-pool identities
+Import-Module WebAdministration
+Get-ChildItem IIS:\AppPools |
+  Select-Object Name,
+    @{Name="IdentityType";Expression={$_.processModel.identityType}},
+    @{Name="UserName";Expression={$_.processModel.userName}}
+
+# Review local administrators (investigate unexpected members)
+Get-LocalGroupMember -Group "Administrators"
+
+# Review listening TCP ports; compare with the approved server baseline
+Get-NetTCPConnection -State Listen |
+  Sort-Object LocalPort |
+  Select-Object LocalAddress, LocalPort, OwningProcess
+```
+
+These are review commands, not automatic remediation. Do not blindly remove accounts or ports on a production server; validate application dependencies and change approvals first.
+
+### Priority 1 — protect ASP.NET machine keys and application secrets
+
+The machine-key issue deserves a separate workstream. Sophos reports that attackers searched for ASP.NET machine-key material. A stolen validation/decryption key may allow forged authentication cookies or ViewState-related attacks to persist even after the original RCE is patched.
+
+- Inventory explicitly configured and automatically generated ASP.NET machine keys.
+- Determine which application pools and identities can read each key.
+- Store secrets in an approved secret-management system where the application architecture supports it; use restrictive ACLs for keys that must remain on the host.
+- Never commit machine keys, connection strings, API tokens or service passwords to Git.
+- Prevent secrets from appearing in CI logs, build artifacts, environment dumps and support bundles.
+- Audit access to secret stores and key material.
+- If a host was exposed while vulnerable, treat accessible keys and credentials as potentially compromised until the investigation establishes otherwise.
+- Regenerate / rotate affected machine keys and invalidate existing sessions in a coordinated change. This can log users out and may affect ViewState or other protected application state; test the procedure with the application owner.
+- Rotate other credentials the compromised worker could read: database credentials, service-account passwords, API tokens, cloud credentials and certificates. Revoke old values and verify consumers have moved to the new values.
+
+**Patching does not revoke a stolen machine key.** Do not declare recovery complete until the secret-exposure assessment and required rotations are complete.
+
+### Priority 1 — build detection around behaviour, not one indicator
+
+Centralise and retain the following telemetry with reliable time synchronisation:
+- IIS W3C access logs and HTTPERR logs.
+- Windows Security, System and PowerShell operational logs.
+- EDR process tree, command line, module and network telemetry.
+- Sysmon process creation and network connection events where approved.
+- DNS resolver, proxy, firewall and cloud flow logs.
+- Identity-provider and secret-manager audit logs.
+
+Create alerts and investigation queries for:
+- `w3wp.exe` spawning command shells, PowerShell, script hosts, download utilities, compilers or build tools.
+- `w3wp.exe` spawning `MSBuild.exe` on IIS / Exchange roles unless there is a documented and baselined reason.
+- Unexpected `vbc.exe` activity or ASP.NET dynamic compilation artefacts.
+- New or modified `.aspx`, `.ashx`, `.asmx` files in application directories.
+- Unexpected local administrator additions, scheduled tasks, services, WinRM listeners or RDP configuration changes.
+- IIS servers initiating unusual outbound connections, scanning other hosts or contacting newly observed destinations.
+- Access to `web.config`, `machine.config`, machine-key material or secret stores by unexpected processes or identities.
+- High-rate file modifications, backup deletion attempts or suspicious encryption-like write patterns.
+
+Microsoft's December 2026 guidance also describes request-level indicators for the separate IIS CVE-2026-105519. Keep detections for that CVE separate from NemesIIS detections. For NemesIIS, correlate suspicious request-path patterns with process execution and host telemetry; path patterns alone can be noisy and can be varied by attackers.
+
+**Do not rely only on file hashes or files written to disk.** Unit 42 described an in-memory ransomware chain; process, memory, identity and network telemetry are essential.
+
+### Example Sysmon / SIEM detection logic
+
+The following is vendor-neutral pseudocode. Map field names to your EDR or SIEM schema and test against known-good baselines:
+
+```text
+WHEN process.parent.image ends_with "\w3wp.exe"
+AND process.image IN (
+  "cmd.exe", "powershell.exe", "pwsh.exe",
+  "msbuild.exe", "vbc.exe", "certutil.exe",
+  "bitsadmin.exe", "curl.exe", "schtasks.exe"
+)
+THEN create HIGH severity alert
+AND include host, user, command_line, parent_process,
+    process_hash, timestamp, network_connections
+```
+
+This is a starting analytic, not a universal rule that every child process is malicious. Tune by server role and investigate any unexpected parent-child relationship. Add detections for suspicious child processes even if the process name changes; combine image path, signer, command line, parent, user and network behaviour.
+
+### Priority 1 — CI/CD and configuration-management guardrails
+
+- Store IIS server configuration as code where feasible and review changes through pull requests.
+- Maintain hardened, supported Windows Server images and rebuild from them rather than allowing unmanaged configuration drift.
+- Add a vulnerability-management gate to release and infrastructure workflows for critical internet-facing workloads.
+- Keep an emergency patch path that does not wait for the normal sprint release cycle.
+- Use secret scanning on repositories and artifacts; use runtime secret injection rather than baking credentials into images or scripts.
+- Pin and review third-party dependencies and vendor products hosted on IIS.
+- Require deployment identities to be separate from application runtime identities.
+- Continuously compare production configuration with the approved baseline.
+- Make patch exceptions time-bound, owned and visible to security leadership.
+
+Example pipeline policy (conceptual):
+
+```text
+Discover assets -> identify OS / IIS / .NET versions
+              -> check vendor advisory applicability
+              -> patch in test ring
+              -> reboot and verify
+              -> vulnerability rescan
+              -> production rollout
+              -> post-deployment health + compliance evidence
+```
+
+### Priority 1 — make ransomware recovery credible
+
+- Keep at least one backup copy immutable or offline and isolate backup administration from production identities.
+- Ensure the IIS runtime identity cannot delete, alter retention or administer backup repositories.
+- Use separate credentials and MFA for backup administration.
+- Monitor mass file changes, unusual rename/write rates and backup deletion or retention-policy changes.
+- Test restoration of the application, databases, configuration, certificates and required secrets—not just a sample file.
+- Define RPO/RTO with the business and document who can authorise recovery.
+- Rebuild confirmed compromised servers from trusted, patched images; do not trust an in-place cleanup as proof of eradication.
+
+Remember: encryption at rest does not stop ransomware from encrypting files that the compromised application identity is authorised to modify. Access control and isolated recovery copies are essential.
+
+## 15. Incident response decision tree
+
+| Situation | Required response |
+|---|---|
+| Vulnerable host found, no known suspicious activity | Patch the applicable updates, reboot, verify, review exposure window and hunt relevant telemetry |
+| Suspicious exploit-shaped request only | Preserve request and host logs, correlate with EDR/network events, check patch state and broaden the hunt |
+| Unexpected child process from w3wp.exe | Treat as a potential compromise; notify IR/SOC, contain according to procedure and preserve evidence |
+| Evidence of machine-key or credential access | Assume relevant secrets may be exposed; scope readers and dependent services, rotate and invalidate as appropriate |
+| Persistence, ransomware or worm-like scanning observed | Isolate affected systems, block malicious egress/propagation paths, protect backups, scope the estate and invoke the incident plan |
+| Host confirmed compromised | Preserve evidence, rebuild from trusted patched image, rotate exposed secrets, restore clean data and monitor for re-entry |
+
+### Evidence to preserve
+
+- IIS W3C logs, HTTPERR logs and reverse-proxy / WAF records.
+- EDR timeline and process trees, including command lines and parent process.
+- Windows event logs, PowerShell logs, scheduled tasks, services and local group membership.
+- DNS, firewall, proxy and network-flow records.
+- Relevant memory capture where feasible and approved.
+- File-system metadata and suspicious application files.
+- Secret-manager, cloud audit and identity-provider logs.
+- Patch installation and reboot history.
+
+Do not delay urgent containment where active harm is occurring. Coordinate evidence preservation with incident responders and follow legal, regulatory and company retention requirements.
+
+## 16. A 30-day DevOps action plan
+
+| Time | What to do | Exit evidence |
+|---|---|---|
+| First 24 hours | Identify internet-facing IIS / ASP.NET hosts; prioritise unsupported and unpatched systems; start emergency patching and reboot scheduling | Named asset list, owner, exposure and remediation status |
+| Days 2–3 | Verify update and reboot state; hunt w3wp child processes, suspicious files, machine-key access and outbound scanning | Host-level compliance and hunt report |
+| Week 1 | Review app-pool privileges, network paths, outbound rules and secret access | Approved least-privilege and segmentation changes |
+| Week 2 | Rotate keys and credentials for systems where exposure is suspected; invalidate sessions with application-owner coordination | Rotation evidence and old-secret revocation |
+| Week 3 | Add SIEM/EDR detections and test alerts safely; validate immutable backups and restoration | Alert test records and restore report |
+| Week 4 | Add continuous asset/patch compliance, exception expiry and incident tabletop | Dashboard, policy gates, named owners and exercise actions |
+
+Measure:
+- Percentage of IIS assets with a named owner and known .NET Framework version.
+- Percentage of affected hosts patched and reboot-verified.
+- Number of unsupported internet-facing Windows servers.
+- Percentage of IIS pools using approved least-privilege identities.
+- Percentage of critical IIS hosts sending process and network telemetry to the SIEM.
+- Time to detect, contain and recover.
+- Backup restore success rate and age of last successful test.
+
+## 17. Final DevOps checklist
+
+- [ ] Every IIS / ASP.NET host is inventoried, owned and classified by exposure.
+- [ ] Exact Microsoft updates are selected for the host's Windows and .NET versions.
+- [ ] A full reboot is completed and independently verified.
+- [ ] Related IIS CVEs are assessed separately; CVE-2026-105519 is not conflated with NemesIIS.
+- [ ] Unsupported servers are isolated or migrated under an approved plan.
+- [ ] Application pools use dedicated least-privilege identities.
+- [ ] Web-tier network access and outbound traffic are restricted.
+- [ ] Machine keys, application secrets and service credentials are protected and rotated if exposure is suspected.
+- [ ] IIS, Windows, EDR, identity and network logs are centrally collected.
+- [ ] Alerts for suspicious w3wp.exe child processes and worm-like outbound scanning are tested.
+- [ ] Backups are immutable/offline and inaccessible to application runtime identities.
+- [ ] Recovery from a known-good image and clean backups has been tested.
+- [ ] Patch exceptions have owners, compensating controls and expiry dates.
+
+## 18. Updated source notes and references
+
+- [Microsoft Security Blog — Critical ASP.NET and IIS vulnerabilities: exploitation, mitigation, and Microsoft guidance (updated 15 December 2026)](https://www.microsoft.com/en-us/security/blog/2026/12/11/critical-asp-net-iis-vulnerabilities-exploitation-mitigation-Microsoft-defender-guidance/) — two distinct CVEs, required updates/reboot, exploitation and worm activity.
+- [Sophos Security Advisory — Microsoft IIS and ASP.NET Framework Vulnerability, CVE-2026-142748 (10 December 2026)](https://www.sophos.com/en-us/security-advisories/sophos-sa-20261210-nemesiis) — affected systems, patching, machine-key rotation and hunting.
+- [Sophos NemesIIS Defense Resource Center](https://www.sophos.com/en-us/x-ops/nemesiis-defense-resources) — defensive guidance, affected product discovery and remediation FAQs.
+- [Microsoft Security Update Guide](https://msrc.microsoft.com/update-guide/) — authoritative applicability and exact update selection for each supported product.
+- [CVE record — CVE-2026-142748](https://www.cve.org/CVERecord?id=CVE-2026-142748) — confirm current CVE metadata.
+- [CISA Known Exploited Vulnerabilities Catalog](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) — current exploitation status and remediation references.
+
+---
+**The DevOps takeaway:** **Patch every affected host, reboot and verify; reduce the IIS worker's permissions and network reach; protect and rotate machine keys and credentials when exposure is possible; detect process and network behaviour; and keep backups isolated from production.** No single WAF, EDR alert or pipeline scan replaces these layered controls.
